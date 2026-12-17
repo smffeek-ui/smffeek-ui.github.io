@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مبيعات حجوزات الطيران</title>
+<meta name="claude:search" content="سجل مبيعات تذاكر الطيران: تضيف الحجوزات وتشوف المبيعات والأرباح والديون حسب الشهر والعملة، مع تصدير CSV. Flight ticket sales tracker.">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef3f8;--card:#fff;--ink:#13263a;--mut:#5b6b7c;--line:#cbd6e2;--acc:#0b63ce;--bad:#b3261e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a26;--card:#172534;--ink:#e8eef5;--mut:#9db0c3;--line:#2c4055;--acc:#62a8ff;--bad:#ff8a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a26;--card:#172534;--ink:#e8eef5;--mut:#9db0c3;--line:#2c4055;--acc:#62a8ff;--bad:#ff8a80}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Cairo,Tahoma,sans-serif}
+main{max-width:860px;margin:auto;padding:16px}h1{font-size:22px;margin:4px 0 12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+label{font-size:13px;color:var(--mut);display:block}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 9px;width:100%}
+button{cursor:pointer;width:auto}.pri{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:700}
+.sum b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px}.row>label{flex:1;min-width:130px}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}.debt{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<h1>✈️ مبيعات حجوزات الطيران</h1>
+<div class="row" style="margin:0 0 10px">
+<label>الشهر<input type="month" id="month"></label>
+<label>العملة<select id="view"><option value="USD">دولار</option><option value="IQD">دينار عراقي</option></select></label>
+</div>
+<section class="box grid sum">
+<div>المبيعات<b id="sales">0</b></div><div>الأرباح<b id="profit">0</b></div>
+<div>الديون<b id="debt" class="debt">0</b></div><div>عدد الحجوزات<b id="count">0</b></div>
+</section>
+<section class="box">
+<div class="grid">
+<label>اسم الزبون<input id="name"></label>
+<label>الوجهة<input id="dest" placeholder="النجف - دبي"></label>
+<label>شركة الطيران<input id="airline"></label>
+<label>تاريخ البيع<input type="date" id="date"></label>
+<label>سعر الشراء (الكلفة)<input type="number" id="cost" min="0" step="any"></label>
+<label>سعر البيع<input type="number" id="price" min="0" step="any"></label>
+<label>العملة<select id="cur"><option value="USD">دولار</option><option value="IQD">دينار عراقي</option></select></label>
+<label>الدفع<select id="paid"><option value="1">واصل</option><option value="0">دين</option></select></label>
+</div>
+<div class="row"><button class="pri" id="save">إضافة الحجز</button><button id="cancel" hidden>إلغاء التعديل</button><span id="msg" role="status">جاري التحميل…</span></div>
+</section>
+<section class="box">
+<div class="row" style="margin:0 0 8px"><label>بحث<input id="q" placeholder="اسم أو وجهة أو شركة"></label><button id="csv" hidden>تنزيل Excel (CSV)</button></div>
+<div class="wrap"><table><thead><tr><th>التاريخ<th>الزبون<th>الوجهة<th>الشركة<th>البيع<th>الربح<th>الدفع<th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),F=['name','dest','airline','date','cost','price','cur','paid'];
+let list=[],editing=null,col=null,dl=null,ready=false;
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const num=n=>Number(n).toLocaleString('en-US');
+$('date').value=today();$('month').value=today().slice(0,7);
+const shown=()=>list.filter(s=>s.cur===$('view').value&&(!$('month').value||s.date.startsWith($('month').value))&&(s.name+' '+s.dest+' '+s.airline).includes($('q').value.trim())).sort((a,b)=>b.date.localeCompare(a.date));
+function render(){
+ const l=shown(),sum=f=>num(l.reduce((t,s)=>t+f(s),0));
+ $('sales').textContent=sum(s=>+s.price);$('profit').textContent=sum(s=>s.price-s.cost);
+ $('debt').textContent=sum(s=>s.paid==='0'?+s.price:0);$('count').textContent=l.length;
+ $('rows').textContent='';
+ if(!l.length){const c=$('rows').insertRow().insertCell();c.colSpan=8;c.textContent='ماكو حجوزات بهذا العرض. ضيف أول حجز من فوك.'}
+ for(const s of l){
+  const r=$('rows').insertRow();
+  [s.date,s.name,s.dest,s.airline,num(s.price),num(s.price-s.cost),s.paid==='1'?'واصل':'دين'].forEach(v=>r.insertCell().textContent=v);
+  if(s.paid==='0')r.cells[6].className='debt';
+  const c=r.insertCell(),btn=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>fn(b);c.append(b)};
+  btn('تعديل',()=>{editing=s.id;F.forEach(f=>$(f).value=s[f]);$('save').textContent='حفظ التعديل';$('cancel').hidden=false;$('name').focus()});
+  btn('حذف',async b=>{if(b.textContent==='حذف'){b.textContent='متأكد؟';return}
+   try{if(col)await col.doc(s.id).delete();list=list.filter(x=>x.id!==s.id);local();if(editing===s.id)reset();render()}catch(e){$('msg').textContent='ما انحذف، جرب مرة لخ'}});
+ }
+}
+function local(){if(!col)try{localStorage.setItem('sales',JSON.stringify(list))}catch(e){}}
+function reset(){editing=null;['name','dest','airline','cost','price'].forEach(f=>$(f).value='');$('date').value=today();$('save').textContent='إضافة الحجز';$('cancel').hidden=true}
+$('cancel').onclick=reset;
+$('save').onclick=async()=>{
+ if(!ready)return;
+ const s={};F.forEach(f=>s[f]=$(f).value.trim());
+ if(!s.name||!s.date||s.price===''||s.cost===''){$('msg').textContent='اكتب الاسم والتاريخ وسعر الشراء والبيع';return}
+ const id=editing||'s'+Date.now();$('save').disabled=true;
+ try{if(col)await col.doc(id).set(s);list=list.filter(x=>x.id!==id).concat({...s,id});local();
+  $('view').value=s.cur;$('month').value=s.date.slice(0,7);reset();render();$('msg').textContent='انحفظ'}
+ catch(e){$('msg').textContent='ما انحفظ، جرب مرة لخ'}
+ $('save').disabled=false;
+};
+['month','view','q'].forEach(i=>$(i).oninput=render);
+$('csv').onclick=async()=>{
+ const q=v=>'"'+String(v).replace(/^[=+\-@](?!\d)/,"'$&").replace(/"/g,'""')+'"';
+ const data='\ufeff'+[['التاريخ','الزبون','الوجهة','الشركة','الكلفة','البيع','الربح','العملة','الدفع'],...shown().map(s=>[s.date,s.name,s.dest,s.airline,s.cost,s.price,s.price-s.cost,s.cur,s.paid==='1'?'واصل':'دين'])].map(r=>r.map(q).join(',')).join('\n');
+ try{await dl.save({filename:'flight-sales.csv',data})}catch(e){}
+};
+(async()=>{
+ try{
+  const c=window.claude,db=c&&await c.use('db'),user=c&&await c.use('user');
+  if(db&&user){col=db.collection('data/users/'+await user.id());list=(await col.get()).docs.map(d=>({...d.data(),id:d.id}));$('msg').textContent=''}
+  else{try{list=JSON.parse(localStorage.getItem('sales'))||[]}catch(e){}$('msg').textContent='البيانات محفوظة بهذا المتصفح فقط'}
+  ready=true;render();
+  dl=c?await c.use('downloads'):{save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click()}};$('csv').hidden=!dl;
+ }catch(e){$('msg').textContent='تعذر تحميل البيانات، حدّث الصفحة'}
+})();
+render();
+</script>
+</body>
+</html>
